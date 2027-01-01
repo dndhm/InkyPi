@@ -70,6 +70,7 @@ class RefreshTask:
             manual_request = None
             scheduled_kind = None
             processing_button = False
+            photo_due = False
             try:
                 with self.condition:
                     while self.running:
@@ -188,7 +189,8 @@ class RefreshTask:
                         )
                         self.device_config.refresh_info = RefreshInfo(**refresh_info)
                         self.device_config.write_config()
-                        self.retry_after["photo"] = None
+                        if not (is_redisplay or same_cached_item):
+                            self.retry_after["photo"] = None
                         if changes_item:
                             self.retry_after["rotation"] = None
 
@@ -196,7 +198,11 @@ class RefreshTask:
                 logger.exception('Exception during refresh')
                 self.refresh_result["exception"] = e  # Capture exception
                 if scheduled_kind:
-                    self.retry_after[scheduled_kind] = self._get_current_datetime() + timedelta(seconds=60)
+                    retry_at = self._get_current_datetime() + timedelta(seconds=60)
+                    self.retry_after[scheduled_kind] = retry_at
+                    # A rotation that was also fetching the due photo must delay both
+                    if photo_due:
+                        self.retry_after["photo"] = retry_at
                 if manual_request is not None:
                     manual_request.exception = e
                 if scheduled_kind is None and manual_request is None and not processing_button and self.running:

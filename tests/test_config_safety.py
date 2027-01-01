@@ -60,6 +60,27 @@ def test_corrupt_config_is_preserved_before_defaults_are_written(tmp_path):
     assert json.loads(path.read_text())["name"] == "InkyPi"
 
 
+def test_invalid_utf8_config_can_be_replaced_without_losing_backup(tmp_path):
+    import threading
+
+    path = tmp_path / "device.json"
+    path.write_bytes(b"\xff")
+    (tmp_path / "device.json.bak").write_text('{"name": "old"}')
+    config = Config.__new__(Config)
+    config.config_file = str(path)
+    config._write_lock = threading.RLock()
+    config.config = config.read_config()
+    config.playlist_manager = Mock()
+    config.playlist_manager.to_dict.return_value = {}
+    config.refresh_info = Mock()
+    config.refresh_info.to_dict.return_value = {}
+
+    config.write_config()
+
+    assert json.loads(path.read_text())["name"] == "old"
+    assert json.loads((tmp_path / "device.json.bak").read_text())["name"] == "old"
+
+
 def test_recovery_stops_if_corrupt_config_cannot_be_preserved(tmp_path, monkeypatch):
     path = tmp_path / "device.json"
     path.write_text("{broken")

@@ -102,7 +102,7 @@ class Config:
                     previous = json.load(existing)
                 if isinstance(previous, dict):
                     self._atomic_write(self.config_file + ".bak", previous)
-            except (FileNotFoundError, json.JSONDecodeError):
+            except (FileNotFoundError, ValueError):
                 logger.warning("No valid existing configuration to back up")
             self._atomic_write(self.config_file, self.config)
 

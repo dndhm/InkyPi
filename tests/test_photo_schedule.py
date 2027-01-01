@@ -114,6 +114,42 @@ def test_reselecting_cached_single_album_keeps_pending_photo_deadline(scheduler)
     assert plugin.navigate_image.call_count == 1
 
 
+def test_cached_reselection_keeps_photo_retry_delay(scheduler):
+    task, clock, config, playlist, plugin, updates = scheduler
+    playlist.plugins.pop()
+    config.refresh_info.photo_refresh_time = (START + timedelta(minutes=45)).isoformat()
+    playlist.plugins[0].latest_refresh_time = (START + timedelta(minutes=45)).isoformat()
+    Image.new("RGB", (4, 4), "red").save(f"{config.plugin_image_dir}/{playlist.plugins[0].get_image_path()}")
+    retry_at = START + timedelta(minutes=60, seconds=30)
+    task.retry_after["photo"] = retry_at
+    task.start()
+    advance(task, clock, 60)
+    updates.get(timeout=2)
+    assert task.refresh_event.wait(2)
+    assert task.retry_after["photo"] == retry_at
+    assert plugin.navigate_image.call_count == 0
+
+
+def test_failed_combined_rotation_delays_photo_retry(scheduler):
+    task, clock, config, playlist, plugin, updates = scheduler
+    playlist.plugins.pop()
+    config.refresh_info.photo_refresh_time = (START + timedelta(minutes=45)).isoformat()
+    failed = threading.Event()
+
+    def navigate(*args):
+        failed.set()
+        raise RuntimeError("Immich unavailable")
+
+    plugin.navigate_image.side_effect = navigate
+    task.start()
+    advance(task, clock, 60)
+    assert failed.wait(2)
+    assert task.refresh_event.wait(2)
+    retry_at = clock[0] + timedelta(minutes=1)
+    assert task.retry_after == {"rotation": retry_at, "photo": retry_at}
+    assert plugin.navigate_image.call_count == 1
+
+
 @pytest.mark.parametrize("button", ["new_photo", "previous", "next"])
 def test_button_photo_resets_only_photo_deadline(scheduler, button):
     task, clock, config, playlist, plugin, updates = scheduler
